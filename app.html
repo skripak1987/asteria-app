@@ -757,9 +757,16 @@ function geoUI(){
   chipRow($("geoWin"),geoWins(),k=>k===geo.win,k=>{geo.win=k;geoUI();geoDraw();});
   chipRow($("geoLayers"),[["lv","Рівні"],["ch","Канал"],["fb","Фібоначчі"],["rd","Радіант"]],k=>geo[k],k=>{geo[k]=!geo[k];geoUI();geoDraw();},true);
 }
-(function(){const lg=document.querySelector("img.av");if(!lg)return;let k=0,t0=0;
-  lg.addEventListener("click",()=>{const now=Date.now();if(now-t0>1500)k=0;t0=now;k++;
-    if(k>=5){k=0;try{const on=localStorage.getItem("author")==="1";localStorage.setItem("author",on?"0":"1");}catch(e){}try{if(geo.loaded)geoDraw();}catch(e){}}});})();
+(function(){const els=[document.querySelector("img.av"),document.querySelector("h1.brand")].filter(Boolean);if(!els.length)return;
+  let k=0,t0=0,tm=null;
+  function toast(t){let d=document.getElementById("authToast");if(!d){d=document.createElement("div");d.id="authToast";
+    d.style.cssText="position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#1b2b2a;color:#e6edf3;border:1px solid #2fe0a8;border-radius:12px;padding:10px 16px;font:14px sans-serif;z-index:99999;opacity:0;transition:opacity .2s;pointer-events:none";document.body.appendChild(d);}
+    d.textContent=t;d.style.opacity="1";clearTimeout(tm);tm=setTimeout(()=>{d.style.opacity="0";},1800);}
+  function tap(){const now=Date.now();if(now-t0>2000)k=0;t0=now;k++;
+    if(k>=5){k=0;let on=false;try{on=localStorage.getItem("author")==="1";localStorage.setItem("author",on?"0":"1");}catch(e){toast("Не вдалось зберегти режим на цьому пристрої");return;}
+      toast(on?"Режим автора вимкнено":"Режим автора увімкнено · відкрий «Геометрія» і прокрути вниз");try{if(geo.loaded)geoDraw();}catch(e){}}
+    else if(k>=2)toast("Ще "+(5-k)+" натискань…");}
+  els.forEach(e=>e.addEventListener("click",tap));})();
 function geoGo(){const v=geoSym($("geoIn").value);if(!v){sayG("впиши монету",true);return;}geo.sym=v;geo.prev=null;geoLoad();}
 async function geoLoad(){
   if(geo.busy)return;geo.busy=true;geoUI();sayG("завантажую ціни…");
