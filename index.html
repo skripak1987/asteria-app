@@ -105,7 +105,8 @@ body{padding-bottom:max(16px,env(safe-area-inset-bottom))}
   <p class="note" style="margin-top:0;font-size:13px">Де підтримка, де опір і куди нахилений тренд. Простими лініями.</p>
   <div class="chips" id="geoCoins"></div>
   <div class="row"><input id="geoIn" style="flex:1;width:auto" list="coins" placeholder="Своя монета, напр. DOGE або PEPE/USDT" autocomplete="off" autocapitalize="characters" aria-label="своя монета"><button id="geoGo" style="white-space:nowrap">Показати</button></div>
-  <div class="row" style="margin-top:10px"><div class="chips" id="geoWin" style="margin:0"></div><span class="pill" id="geoPhase"></span></div>
+  <div class="chips" id="geoTf" style="margin-top:10px"></div>
+  <div class="row" style="margin-top:6px"><div class="chips" id="geoWin" style="margin:0"></div><span class="pill" id="geoPhase"></span></div>
   <canvas id="geoChart" width="560" height="360" role="img" aria-label="Графік ціни з рівнями, каналом і Фібоначчі"></canvas>
   <div class="chips" id="geoLayers"></div>
   <div class="lg"><i style="background:#f0c14b"></i><span><b>Опір:</b> стеля, де ціна раніше зупинялась рости</span></div>
@@ -733,9 +734,15 @@ function initPeriod(r){
 }
 
 /* ───────── геометрія ціни (спрощена) */
-const GEO_COINS=["BTC","ETH","SOL","BNB"],GEO_WINS=[[30,"30 днів"],[90,"90 днів"],[365,"1 рік"]];
+const GEO_COINS=["BTC","ETH","SOL","BNB"];
+const GEO_TFS=[["15m","15 хв",15],["1h","1 год",60],["4h","4 год",240],["1d","1 день",1440]];
+const GEO_WINSB={"1d":[30,90,365],"4h":[100,200,400],"1h":[100,200,400],"15m":[100,200,400]};
+const GEO_DIRTHR={"1d":0.05,"4h":0.03,"1h":0.015,"15m":0.007};
+function geoTfMin(){return GEO_TFS.filter(t=>t[0]===geo.tf)[0][2];}
+function durTxt(min){const h=min/60;if(h<36)return "≈"+Math.round(h)+" год";const d=h/24;return "≈"+(d<10?Math.round(d*2)/2:Math.round(d))+" дн";}
+function geoWins(){return GEO_WINSB[geo.tf].map(b=>[b,geo.tf==="1d"?(b===365?"1 рік":b+" днів"):durTxt(b*geoTfMin())]);}
 const PH_SHORT=["Ріст","Корекція / пік","Падіння","Новий старт","Нижче SMA200"];
-const geo={sym:"BTC/USDT",win:90,lv:true,ch:true,fb:false,rd:true,d:null,ph:null,loaded:false,busy:false};
+const geo={sym:"BTC/USDT",tf:"1d",win:90,lv:true,ch:true,fb:false,rd:true,d:null,ph:null,loaded:false,busy:false};
 function sayG(t,err){const s=$("statusG");s.textContent=t;s.className="status"+(err?" err":"");}
 function geoSym(v){let x=String(v||"").replace(/\s+/g,"").toUpperCase().replace(/-/g,"/");if(!x)return "";if(x.indexOf("/")<0)x=(x.endsWith("USDT")&&x.length>4)?x.slice(0,-4)+"/USDT":x+"/USDT";return x;}
 function chipRow(host,items,isOn,onPick,toggle){
@@ -745,18 +752,22 @@ function chipRow(host,items,isOn,onPick,toggle){
 function geoUI(){
   const base=GEO_COINS.map(c=>c+"/USDT"),items=base.map(k=>[k,k.replace("/USDT","")]);if(base.indexOf(geo.sym)<0)items.push([geo.sym,geo.sym.replace("/USDT","")]);
   chipRow($("geoCoins"),items,k=>k===geo.sym,k=>{geo.sym=k;geoLoad();});
-  chipRow($("geoWin"),GEO_WINS,k=>k===geo.win,k=>{geo.win=k;geoUI();geoDraw();});
+  chipRow($("geoTf"),GEO_TFS.map(t=>[t[0],t[1]]),k=>k===geo.tf,k=>{if(k===geo.tf)return;geo.prevTf=geo.tf;geo.prevWin=geo.win;geo.tf=k;geo.win=GEO_WINSB[k][k==="1d"?1:1];geoLoad();});
+  chipRow($("geoWin"),geoWins(),k=>k===geo.win,k=>{geo.win=k;geoUI();geoDraw();});
   chipRow($("geoLayers"),[["lv","Рівні"],["ch","Канал"],["fb","Фібоначчі"],["rd","Радіант"]],k=>geo[k],k=>{geo[k]=!geo[k];geoUI();geoDraw();},true);
 }
 function geoGo(){const v=geoSym($("geoIn").value);if(!v){sayG("впиши монету",true);return;}geo.sym=v;geo.prev=null;geoLoad();}
 async function geoLoad(){
   if(geo.busy)return;geo.busy=true;geoUI();sayG("завантажую ціни…");
   try{
-    const d=await orientFetch(geo.sym,"1d",400,fetchT);if(!d)throw new Error("немає даних по "+geo.sym);
-    geo.d=d;geo.ph=null;geo.ok=geo.sym;
-    try{if(d.c.length>=PHASE_START+5)geo.ph=phaseSeries(d.c)[d.c.length-1];}catch(e){}
-    geo.loaded=true;sayG("");geoDraw();
-  }catch(e){sayG("⚠ "+(geo.sym+": "+(e.message||e)).slice(0,90)+(geo.ok&&geo.ok!==geo.sym?" — лишаю "+geo.ok:""),true);if(geo.ok)geo.sym=geo.ok;geoUI();}
+    const d=await orientFetch(geo.sym,geo.tf,400,fetchT);if(!d)throw new Error("немає даних по "+geo.sym);
+    let dd=d;if(geo.tf!=="1d"){try{dd=await orientFetch(geo.sym,"1d",400,fetchT);}catch(e){dd=null;}}
+    geo.d=d;geo.ph=null;geo.ok=geo.sym;geo.okTf=geo.tf;geo.okWin=geo.win;
+    try{if(dd&&dd.c.length>=PHASE_START+5)geo.ph=phaseSeries(dd.c)[dd.c.length-1];}catch(e){}
+    geo.loaded=true;sayG("");geoUI();geoDraw();
+  }catch(e){const keep=(geo.ok&&(geo.ok!==geo.sym||geo.okTf!==geo.tf));
+    sayG("⚠ "+(geo.sym+" "+geo.tf+": "+(e.message||e)).slice(0,90)+(keep?" — лишаю "+geo.ok+" "+geo.okTf:""),true);
+    if(geo.ok){geo.sym=geo.ok;geo.tf=geo.okTf;geo.win=geo.okWin;}geoUI();}
   finally{geo.busy=false;}
 }
 function geoCalc(){
@@ -786,10 +797,10 @@ function radText(r){
   const dir=t>=21?"тренд упевнений":t>0?"тренд слабкий":"тренд спадний";
   const pos=z<=-2?"нижче каналу (геометричний стоп)":z<=-1?"у «жолобі» — внизу каналу":z<1?"десь у середині каналу":"угорі каналу";
   const stop=Math.exp(r.a+r.b*(r.m-1)-2*r.se);
-  return "<div style='margin-top:8px;padding-top:8px;border-top:1px solid #2a3a47'><b>Радіант-21</b> (останні 21 день)<br>Кут: <b>"+(t>=0?"+":"")+t.toFixed(0)+"°</b> — "+dir+".<br>Положення в каналі: <b>"+(z>=0?"+":"")+z.toFixed(1)+"</b> — "+pos+".<br><span style='color:var(--dim)'>Геометричний стоп: "+g6(stop)+" (−2 розкиди). Це вимірювання, а не сигнал: у нашому тесті на BTC цей підхід гроші не приніс.</span></div>";
+  return "<div style='margin-top:8px;padding-top:8px;border-top:1px solid #2a3a47'><b>Радіант-21</b> (останні 21 свічка, "+(geo.tf==="1d"?"21 день":durTxt(21*geoTfMin()))+")<br>Кут: <b>"+(t>=0?"+":"")+t.toFixed(0)+"°</b> — "+dir+".<br>Положення в каналі: <b>"+(z>=0?"+":"")+z.toFixed(1)+"</b> — "+pos+".<br><span style='color:var(--dim)'>Геометричний стоп: "+g6(stop)+" (−2 розкиди). Це вимірювання, а не сигнал: у нашому тесті на BTC цей підхід гроші не приніс.</span></div>";
 }
 function geoText(g){
-  const slope=g.reg[g.n-1]/g.reg[0]-1,dir=slope>0.05?"вгору":slope<-0.05?"вниз":"боком";
+  const slope=g.reg[g.n-1]/g.reg[0]-1,thr=GEO_DIRTHR[geo.tf]||0.05,dir=slope>thr?"вгору":slope<-thr?"вниз":"боком";
   const top=g.reg[g.n-1]+g.up,bot=g.reg[g.n-1]+g.dn,p=top>bot?(g.price-bot)/(top-bot):0.5;
   const where=p<0.33?"у нижній частині каналу, ближче до підлоги":p>0.67?"у верхній частині каналу, ближче до стелі":"десь посередині каналу";
   const toRes=(g.res/g.price-1)*100,toSup=(1-g.sup/g.price)*100;
@@ -816,7 +827,7 @@ function geoDraw(){
   const st=Math.max(1,Math.floor(g.n/220));for(let i=0;i<g.n;i+=st){const x=X(i),y=Y(g.c[i]);i?ctx.lineTo(x,y):ctx.moveTo(x,y);}
   ctx.lineTo(X(g.n-1),Y(g.price));ctx.stroke();
   ctx.beginPath();ctx.fillStyle="#2fe0a8";ctx.arc(X(g.n-1),Y(g.price),7,0,7);ctx.fill();
-  ctx.fillStyle="#e6edf3";ctx.textAlign="left";ctx.fillText(g6(g.price),W-padR+6,Math.max(14,Math.min(H-14,Y(g.price)+(Math.abs(Y(g.price)-Y(g.res))<22?24:0))));
+  ctx.fillStyle="#e6edf3";ctx.textAlign="left";ctx.fillText(g6(g.price),W-padR+6,Math.max(14,Math.min(H-14,Y(g.price)+(Math.abs(Y(g.price)-Y(g.res))<22?24:0)-(geo.lv&&Math.abs(Y(g.price)-Y(g.sup))<22?20:0))));
   $("geoSum").innerHTML=geoText(g);
   $("geoPhase").textContent=geo.ph!==null&&geo.ph!==undefined?"Фаза: "+PH_SHORT[geo.ph]:"";
   $("geoPhase").style.display=geo.ph!==null&&geo.ph!==undefined?"":"none";
