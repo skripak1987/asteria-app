@@ -834,17 +834,27 @@ function scnHtml(g){
     au="<div style='margin-top:8px;padding-top:8px;border-top:1px dashed #2a3a47;color:#c58bff'><b>Режим автора</b> · лічильник на завантажених свічках ("+ex[2].length+" × "+geo.tf+")<br>Сценаріїв: "+s.total+" · тейк: "+s.wins+" · стоп: "+s.losses+" · ще відкритих: "+s.open+(done?" · успішних "+Math.round(100*s.wins/done)+"% · сума R "+(s.sumR>=0?"+":"")+s.sumR.toFixed(1):"")+"<br><span style='color:var(--dim)'>Вибірка мала; якщо в одній свічці і стоп, і тейк, рахується стоп. Для висновків дивись лабораторію.</span></div>";}}catch(e){}
   return h+au;
 }
+/* Тейк і стоп показуємо лише коли вони мають сенс для лонга: стоп < ціна < тейк, і стоп не вужчий за шум */
+function radLevels(r,price){
+  const take=Math.exp(r.a+r.b*(r.m-1)),stop=Math.exp(r.a+r.b*(r.m-1)-2*r.se);
+  let why="";
+  if(price>=take)why="ціна вже вище середньої лінії, тейк лежав би нижче ціни";
+  else if(price<=stop)why="ціна нижче геометричного стопу";
+  else if(1-stop/price<SCN.minStopSd*r.sd)why="стоп занадто близько до ціни, його зачепить шум";
+  else if(take/price-1<2*SCN.fee)why="тейк ближче за подвійну комісію (≈"+(4*SCN.fee*50).toFixed(1)+"%), прибуток зʼїсть комісія";
+  return {ok:!why,take:take,stop:stop,why:why};
+}
 function radText(r,price){
   if(!r)return "";
   const t=r.theta,z=r.z;
   const dir=t>=21?"тренд упевнений":t>0?"тренд слабкий":"тренд спадний";
   const pos=z<=-2?"нижче каналу (геометричний стоп)":z<=-1?"у «жолобі» — внизу каналу":z<1?"десь у середині каналу":"угорі каналу";
-  const stop=Math.exp(r.a+r.b*(r.m-1)-2*r.se),take=Math.exp(r.a+r.b*(r.m-1));
-  let tk="Геометричний тейк: "+g6(take)+" (середня лінія каналу, "+((take/price-1)*100>=0?"+":"")+((take/price-1)*100).toFixed(1)+"% від ціни).";
-  if(take>price&&price>stop){const rr=(take-price)/(price-stop);tk+=" Ризик : прибуток від поточної ціни ≈ 1 : "+rr.toFixed(1)+".";}
-  else if(price>=take)tk+=" Ціна вже вище середньої лінії.";
-  if(price<=stop)tk+="<br><b>Ціна нижче геометричного стопу (✕).</b> За правилом Радіанта позицію вже закрито, а нові входи заблоковано, доки ціна не повернеться до середньої лінії.";
-  return "<div style='margin-top:8px;padding-top:8px;border-top:1px solid #2a3a47'><b>Радіант-21</b> (останні 21 свічка, "+(geo.tf==="1d"?"21 день":durTxt(21*geoTfMin()))+")<br>Кут: <b>"+(t>=0?"+":"")+t.toFixed(0)+"°</b> — "+dir+".<br>Положення в каналі: <b>"+(z>=0?"+":"")+z.toFixed(1)+"</b> — "+pos+".<br><span style='color:var(--dim)'>"+tk+"<br>Геометричний стоп: "+g6(stop)+" (−2 розкиди). Це вимірювання, а не сигнал: у нашому тесті на BTC цей підхід гроші не приніс.</span></div>";
+  const lv=radLevels(r,price),stop=lv.stop,take=lv.take;let tk="";
+  if(lv.ok){const rr=(take-price)/(price-stop);
+    tk="Геометричний тейк: "+g6(take)+" (середня лінія каналу, +"+((take/price-1)*100).toFixed(1)+"% від ціни). Ризик : прибуток від поточної ціни ≈ 1 : "+rr.toFixed(1)+".<br>Геометричний стоп: "+g6(stop)+" (−2 розкиди).";}
+  else{tk="Тейк і стоп не показую: "+lv.why+".";
+    if(price<=stop)tk+="<br><b>Ціна нижче геометричного стопу (✕).</b> За правилом Радіанта позицію вже закрито, а нові входи заблоковано, доки ціна не повернеться до середньої лінії.";}
+  return "<div style='margin-top:8px;padding-top:8px;border-top:1px solid #2a3a47'><b>Радіант-21</b> (останні 21 свічка, "+(geo.tf==="1d"?"21 день":durTxt(21*geoTfMin()))+")<br>Кут: <b>"+(t>=0?"+":"")+t.toFixed(0)+"°</b> — "+dir+".<br>Положення в каналі: <b>"+(z>=0?"+":"")+z.toFixed(1)+"</b> — "+pos+".<br><span style='color:var(--dim)'>"+tk+"<br>Це вимірювання, а не сигнал: у нашому тесті на BTC цей підхід гроші не приніс.</span></div>";
 }
 function geoText(g){
   const slope=g.reg[g.n-1]/g.reg[0]-1,thr=GEO_DIRTHR[geo.tf]||0.05,dir=slope>thr?"вгору":slope<-thr?"вниз":"боком";
@@ -869,7 +879,7 @@ function geoDraw(){
   if(geo.rd&&g.rad){const r=g.rad,x0=X(g.n-r.m),x1=X(g.n-1),mid=Math.exp(r.a+r.b*(r.m-1)),stopP=Math.exp(r.a+r.b*(r.m-1)-2*r.se);
     ctx.beginPath();ctx.setLineDash([]);ctx.strokeStyle="#c58bff";ctx.lineWidth=3;
     for(let i=0;i<r.m;i++){const x=X(g.n-r.m+i),y=Y(Math.exp(r.a+r.b*i));i?ctx.lineTo(x,y):ctx.moveTo(x,y);}ctx.stroke();
-    for(const [v,col,t] of [[stopP,"#ff6b6b",g.price<=stopP?"стоп ✕ ":"стоп "],[mid,"#5cc8ff","тейк "]]){const y=Y(v);ctx.beginPath();ctx.setLineDash([6,6]);ctx.strokeStyle=col;ctx.lineWidth=2;ctx.moveTo(x0,y);ctx.lineTo(x1,y);ctx.stroke();lab(y,t+g6(v),col);}
+    for(const [v,col,t] of (radLevels(r,g.price).ok?[[stopP,"#ff6b6b","стоп "],[mid,"#5cc8ff","тейк "]]:[])){const y=Y(v);ctx.beginPath();ctx.setLineDash([6,6]);ctx.strokeStyle=col;ctx.lineWidth=2;ctx.moveTo(x0,y);ctx.lineTo(x1,y);ctx.stroke();lab(y,t+g6(v),col);}
     ctx.setLineDash([]);}
   ctx.beginPath();ctx.setLineDash([]);ctx.strokeStyle="#e6edf3";ctx.lineWidth=3;ctx.lineJoin="round";
   const st=Math.max(1,Math.floor(g.n/220));for(let i=0;i<g.n;i+=st){const x=X(i),y=Y(g.c[i]);i?ctx.lineTo(x,y):ctx.moveTo(x,y);}
