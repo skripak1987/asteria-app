@@ -113,6 +113,7 @@ body{padding-bottom:max(16px,env(safe-area-inset-bottom))}
   <div class="lg"><i style="background:#2fe0a8"></i><span><b>Підтримка:</b> підлога, де зупинялась падати</span></div>
   <div class="lg"><i style="background:#8fa3b0"></i><span><b>Канал:</b> нахил смуги показує, куди йде тренд</span></div>
   <div class="card" id="geoSum" style="border:1px solid var(--acc);padding:12px;font-size:14px"></div>
+  <div class="card" id="geoScn" style="border:1px solid #2a3a47;padding:12px;font-size:14px"></div>
   <div class="status" id="statusG"></div>
   <p class="note">Лише геометрія минулих цін, не сигнал і не порада. Дані з публічного Binance.</p>
 </div>
@@ -756,6 +757,9 @@ function geoUI(){
   chipRow($("geoWin"),geoWins(),k=>k===geo.win,k=>{geo.win=k;geoUI();geoDraw();});
   chipRow($("geoLayers"),[["lv","Рівні"],["ch","Канал"],["fb","Фібоначчі"],["rd","Радіант"]],k=>geo[k],k=>{geo[k]=!geo[k];geoUI();geoDraw();},true);
 }
+(function(){const lg=document.querySelector("img.av");if(!lg)return;let k=0,t0=0;
+  lg.addEventListener("click",()=>{const now=Date.now();if(now-t0>1500)k=0;t0=now;k++;
+    if(k>=5){k=0;try{const on=localStorage.getItem("author")==="1";localStorage.setItem("author",on?"0":"1");}catch(e){}try{if(geo.loaded)geoDraw();}catch(e){}}});})();
 function geoGo(){const v=geoSym($("geoIn").value);if(!v){sayG("впиши монету",true);return;}geo.sym=v;geo.prev=null;geoLoad();}
 async function geoLoad(){
   if(geo.busy)return;geo.busy=true;geoUI();sayG("завантажую ціни…");
@@ -789,7 +793,46 @@ function radCalc(c){
   const sd=Math.sqrt(d.reduce((x,y)=>x+(y-md)*(y-md),0)/(d.length-1));
   let rs=0;for(let i=0;i<m;i++){const r=w[i]-(a+b*i);rs+=r*r;}const se=Math.sqrt(rs/(m-2));
   if(!(sd>0)||!(se>0))return null;
-  return {m,a,b,se,theta:Math.atan(b/sd)*180/Math.PI,z:(w[m-1]-(a+b*(m-1)))/se};
+  return {m,a,b,se,sd,theta:Math.atan(b/sd)*180/Math.PI,z:(w[m-1]-(a+b*(m-1)))/se};
+}
+/* Сценарії «жолоба»: вхід за правилом + фільтри (стоп не вужчий за шум, ризик:прибуток ≥ 3 з комісією) */
+const SCN={fee:0.002,minR:3,minStopSd:0.5};
+function radScan(h,l,c){
+  const M=21,n=c.length;let blocked=false,open=null,cur=null,why=[];const st={wins:0,losses:0,open:0,sumR:0,total:0};
+  for(let t=M-1;t<n;t++){
+    if(open&&t>open.t){
+      if(l[t]<=open.stop){st.losses++;st.sumR-=1;open=null;}
+      else if(h[t]>=open.take){st.wins++;st.sumR+=open.R;open=null;}
+    }
+    const r=radCalc(c.slice(t-M+1,t+1));if(!r)continue;
+    if(r.z<=-2)blocked=true;else if(blocked&&r.z>=0)blocked=false;
+    const L=(t===n-1);if(L){if(open)why.push("позиція за попереднім сценарієм ще відкрита");if(blocked)why.push("правило заблоковане (після пробою стопу ціна не поверталась до середньої лінії)");
+      if(!(r.theta>0))why.push("кут не додатний ("+r.theta.toFixed(0)+"°)");if(!(r.z<=-1&&r.z>-2))why.push("положення в каналі "+r.z.toFixed(1)+" поза «жолобом» (треба від −1 до −2)");}
+    if(open||blocked)continue;
+    if(!(r.theta>0&&r.z>-2&&r.z<=-1))continue;
+    const entry=c[t],take=Math.exp(r.a+r.b*(M-1)),stop=Math.exp(r.a+r.b*(M-1)-2*r.se);
+    if(!(take>entry&&stop<entry))continue;
+    const stopDist=1-stop/entry,takeDist=take/entry-1;
+    if(stopDist<SCN.minStopSd*r.sd){if(L)why.push("стоп занадто вузький ("+(stopDist*100).toFixed(2)+"%), його зачепить шум");continue;}
+    const R=(takeDist-SCN.fee)/(stopDist+SCN.fee);
+    if(!(R>=SCN.minR)){if(L)why.push("ризик : прибуток лише ≈ 1 : "+Math.max(R,0).toFixed(1)+" з комісією");continue;}
+    st.total++;
+    const sc={t,entry,stop,take,R,stopDist,takeDist};
+    if(t===n-1)cur=sc;else open=sc;
+    if(t===n-1)st.open++;
+    if(t!==n-1)continue;
+  }
+  if(open)st.open++;
+  return {cur,st,why};
+}
+function scnHtml(g){
+  const ex=liveExt(geo.d),sc=radScan(ex[0],ex[1],ex[2]);let h;
+  if(sc.cur){const s=sc.cur;
+    h="<b>Геометричний сценарій</b> (не сигнал)<br>Вхід ≈ "+g6(s.entry)+" · стоп "+g6(s.stop)+" (−"+(s.stopDist*100).toFixed(1)+"%) · тейк "+g6(s.take)+" (+"+(s.takeDist*100).toFixed(1)+"%)<br>Ризик : прибуток ≈ 1 : "+s.R.toFixed(1)+" (з комісією "+(SCN.fee*100).toFixed(1)+"%).<br><span style='color:var(--dim)'>Історично цей підхід на BTC переваги не показав. Це геометрія, а не порада.</span>";}
+  else h="<b>Сценарію входу немає.</b><br><span style='color:var(--dim)'>Показую лише випадки, коли виконано всі умови: додатний кут, ціна в «жолобі», правило не заблоковане, стоп не вужчий за шум, ризик : прибуток не гірше 1 : "+SCN.minR+".</span>"+(sc.why.length?"<br><span style='color:var(--dim)'>Зараз не виконано: "+sc.why.join("; ")+".</span>":"");
+  let au="";try{if(localStorage.getItem("author")==="1"){const s=sc.st,done=s.wins+s.losses;
+    au="<div style='margin-top:8px;padding-top:8px;border-top:1px dashed #2a3a47;color:#c58bff'><b>Режим автора</b> · лічильник на завантажених свічках ("+ex[2].length+" × "+geo.tf+")<br>Сценаріїв: "+s.total+" · тейк: "+s.wins+" · стоп: "+s.losses+" · ще відкритих: "+s.open+(done?" · успішних "+Math.round(100*s.wins/done)+"% · сума R "+(s.sumR>=0?"+":"")+s.sumR.toFixed(1):"")+"<br><span style='color:var(--dim)'>Вибірка мала; якщо в одній свічці і стоп, і тейк, рахується стоп. Для висновків дивись лабораторію.</span></div>";}}catch(e){}
+  return h+au;
 }
 function radText(r,price){
   if(!r)return "";
@@ -839,6 +882,7 @@ function geoDraw(){
   for(let k=LB.length-1;k>=0;k--){const mx=H-14-(LB.length-1-k)*GAP;if(LB[k].y>mx)LB[k].y=mx;}
   ctx.setLineDash([]);ctx.textAlign="left";for(const b of LB){ctx.fillStyle=b.c;ctx.fillText(b.t,W-padR+6,b.y);}
   $("geoSum").innerHTML=geoText(g);
+  try{$("geoScn").style.display=geo.rd?"":"none";if(geo.rd)$("geoScn").innerHTML=scnHtml(g);}catch(e){$("geoScn").style.display="none";}
   $("geoPhase").textContent=geo.ph!==null&&geo.ph!==undefined?"Фаза: "+PH_SHORT[geo.ph]:"";
   $("geoPhase").style.display=geo.ph!==null&&geo.ph!==undefined?"":"none";
 }
