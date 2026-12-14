@@ -811,7 +811,7 @@ function geoDraw(){
     ctx.beginPath();ctx.setLineDash([]);ctx.strokeStyle="#c58bff";ctx.lineWidth=3;
     for(let i=0;i<r.m;i++){const x=X(g.n-r.m+i),y=Y(Math.exp(r.a+r.b*i));i?ctx.lineTo(x,y):ctx.moveTo(x,y);}ctx.stroke();
     const ys=Y(Math.exp(r.a+r.b*(r.m-1)-2*r.se));ctx.beginPath();ctx.setLineDash([6,6]);ctx.strokeStyle="#ff6b6b";ctx.lineWidth=2;ctx.moveTo(x0,ys);ctx.lineTo(x1,ys);ctx.stroke();ctx.setLineDash([]);
-    ctx.fillStyle="#ff6b6b";ctx.textAlign="left";ctx.fillText("стоп",W-padR+6,Math.max(14,Math.min(H-14,ys+(Math.abs(ys-Y(g.sup))<22&&geo.lv?24:0))));}
+    ctx.fillStyle="#ff6b6b";ctx.textAlign="left";ctx.fillText("стоп "+g6(Math.exp(r.a+r.b*(r.m-1)-2*r.se)),W-padR+6,Math.max(14,Math.min(H-14,ys+(Math.abs(ys-Y(g.sup))<22&&geo.lv?24:0))));}
   ctx.beginPath();ctx.setLineDash([]);ctx.strokeStyle="#e6edf3";ctx.lineWidth=3;ctx.lineJoin="round";
   const st=Math.max(1,Math.floor(g.n/220));for(let i=0;i<g.n;i+=st){const x=X(i),y=Y(g.c[i]);i?ctx.lineTo(x,y):ctx.moveTo(x,y);}
   ctx.lineTo(X(g.n-1),Y(g.price));ctx.stroke();
