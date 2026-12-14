@@ -791,20 +791,23 @@ function radCalc(c){
   if(!(sd>0)||!(se>0))return null;
   return {m,a,b,se,theta:Math.atan(b/sd)*180/Math.PI,z:(w[m-1]-(a+b*(m-1)))/se};
 }
-function radText(r){
+function radText(r,price){
   if(!r)return "";
   const t=r.theta,z=r.z;
   const dir=t>=21?"тренд упевнений":t>0?"тренд слабкий":"тренд спадний";
   const pos=z<=-2?"нижче каналу (геометричний стоп)":z<=-1?"у «жолобі» — внизу каналу":z<1?"десь у середині каналу":"угорі каналу";
-  const stop=Math.exp(r.a+r.b*(r.m-1)-2*r.se);
-  return "<div style='margin-top:8px;padding-top:8px;border-top:1px solid #2a3a47'><b>Радіант-21</b> (останні 21 свічка, "+(geo.tf==="1d"?"21 день":durTxt(21*geoTfMin()))+")<br>Кут: <b>"+(t>=0?"+":"")+t.toFixed(0)+"°</b> — "+dir+".<br>Положення в каналі: <b>"+(z>=0?"+":"")+z.toFixed(1)+"</b> — "+pos+".<br><span style='color:var(--dim)'>Геометричний стоп: "+g6(stop)+" (−2 розкиди). Це вимірювання, а не сигнал: у нашому тесті на BTC цей підхід гроші не приніс.</span></div>";
+  const stop=Math.exp(r.a+r.b*(r.m-1)-2*r.se),take=Math.exp(r.a+r.b*(r.m-1));
+  let tk="Геометричний тейк: "+g6(take)+" (середня лінія каналу, "+((take/price-1)*100>=0?"+":"")+((take/price-1)*100).toFixed(1)+"% від ціни).";
+  if(take>price&&price>stop){const rr=(take-price)/(price-stop);tk+=" Ризик : прибуток від поточної ціни ≈ 1 : "+rr.toFixed(1)+".";}
+  else if(price>=take)tk+=" Ціна вже вище середньої лінії.";
+  return "<div style='margin-top:8px;padding-top:8px;border-top:1px solid #2a3a47'><b>Радіант-21</b> (останні 21 свічка, "+(geo.tf==="1d"?"21 день":durTxt(21*geoTfMin()))+")<br>Кут: <b>"+(t>=0?"+":"")+t.toFixed(0)+"°</b> — "+dir+".<br>Положення в каналі: <b>"+(z>=0?"+":"")+z.toFixed(1)+"</b> — "+pos+".<br><span style='color:var(--dim)'>"+tk+"<br>Геометричний стоп: "+g6(stop)+" (−2 розкиди). Це вимірювання, а не сигнал: у нашому тесті на BTC цей підхід гроші не приніс.</span></div>";
 }
 function geoText(g){
   const slope=g.reg[g.n-1]/g.reg[0]-1,thr=GEO_DIRTHR[geo.tf]||0.05,dir=slope>thr?"вгору":slope<-thr?"вниз":"боком";
   const top=g.reg[g.n-1]+g.up,bot=g.reg[g.n-1]+g.dn,p=top>bot?(g.price-bot)/(top-bot):0.5;
   const where=p<0.33?"у нижній частині каналу, ближче до підлоги":p>0.67?"у верхній частині каналу, ближче до стелі":"десь посередині каналу";
   const toRes=(g.res/g.price-1)*100,toSup=(1-g.sup/g.price)*100;
-  return "<span class='big'>Канал іде "+dir+".</span><br>Ціна зараз "+where+".<br><span style='color:var(--dim)'>До опору "+toRes.toFixed(0)+"%, до підтримки "+toSup.toFixed(0)+"% (за вибраний період).</span>"+(geo.rd?radText(g.rad):"");
+  return "<span class='big'>Канал іде "+dir+".</span><br>Ціна зараз "+where+".<br><span style='color:var(--dim)'>До опору "+toRes.toFixed(0)+"%, до підтримки "+toSup.toFixed(0)+"% (за вибраний період).</span>"+(geo.rd?radText(g.rad,g.price):"");
 }
 function geoDraw(){
   if(!geo.d)return;
@@ -812,22 +815,28 @@ function geoDraw(){
   const vals=g.h.concat(g.l);let lo=Math.min(...vals),hi=Math.max(...vals);const m=(hi-lo)*0.06||1;lo-=m;hi+=m;
   const padL=8,padR=150,X=i=>padL+i*(W-padL-padR)/(g.n-1),Y=v=>H-14-(v-lo)/(hi-lo)*(H-28);
   ctx.font="20px sans-serif";ctx.textBaseline="middle";
+  const LB=[];function lab(y,t,c){LB.push({y:y,t:t,c:c});}
   function hl(v,col,dash,w,label,lc){ctx.beginPath();ctx.setLineDash(dash);ctx.strokeStyle=col;ctx.lineWidth=w;ctx.moveTo(padL,Y(v));ctx.lineTo(W-padR,Y(v));ctx.stroke();
-    if(label){ctx.setLineDash([]);ctx.fillStyle=lc||col;ctx.textAlign="left";ctx.fillText(label,W-padR+6,Y(v));}}
+    if(label)lab(Y(v),label,lc||col);}
   if(geo.lv){hl(g.res,"#f0c14b",[10,8],2,"опір "+g6(g.res));hl(g.sup,"#2fe0a8",[10,8],2,"підтр. "+g6(g.sup));}
   if(geo.fb)for(const [r,v] of g.fibs)hl(v,"#9fb0c0",[3,7],1.5,String(r).replace(".",","),"#9fb0c0");
   if(geo.ch){for(const off of [g.up,g.dn]){ctx.beginPath();ctx.setLineDash([]);ctx.strokeStyle="#8fa3b0";ctx.lineWidth=2;
     for(let i=0;i<g.n;i++){const x=X(i),y=Y(g.reg[i]+off);i?ctx.lineTo(x,y):ctx.moveTo(x,y);}ctx.stroke();}}
-  if(geo.rd&&g.rad){const r=g.rad,x0=X(g.n-r.m),x1=X(g.n-1);
+  if(geo.rd&&g.rad){const r=g.rad,x0=X(g.n-r.m),x1=X(g.n-1),mid=Math.exp(r.a+r.b*(r.m-1)),stopP=Math.exp(r.a+r.b*(r.m-1)-2*r.se);
     ctx.beginPath();ctx.setLineDash([]);ctx.strokeStyle="#c58bff";ctx.lineWidth=3;
     for(let i=0;i<r.m;i++){const x=X(g.n-r.m+i),y=Y(Math.exp(r.a+r.b*i));i?ctx.lineTo(x,y):ctx.moveTo(x,y);}ctx.stroke();
-    const ys=Y(Math.exp(r.a+r.b*(r.m-1)-2*r.se));ctx.beginPath();ctx.setLineDash([6,6]);ctx.strokeStyle="#ff6b6b";ctx.lineWidth=2;ctx.moveTo(x0,ys);ctx.lineTo(x1,ys);ctx.stroke();ctx.setLineDash([]);
-    ctx.fillStyle="#ff6b6b";ctx.textAlign="left";ctx.fillText("стоп "+g6(Math.exp(r.a+r.b*(r.m-1)-2*r.se)),W-padR+6,Math.max(14,Math.min(H-14,ys+(Math.abs(ys-Y(g.sup))<22&&geo.lv?24:0))));}
+    for(const [v,col,t] of [[stopP,"#ff6b6b","стоп "],[mid,"#5cc8ff","тейк "]]){const y=Y(v);ctx.beginPath();ctx.setLineDash([6,6]);ctx.strokeStyle=col;ctx.lineWidth=2;ctx.moveTo(x0,y);ctx.lineTo(x1,y);ctx.stroke();lab(y,t+g6(v),col);}
+    ctx.setLineDash([]);}
   ctx.beginPath();ctx.setLineDash([]);ctx.strokeStyle="#e6edf3";ctx.lineWidth=3;ctx.lineJoin="round";
   const st=Math.max(1,Math.floor(g.n/220));for(let i=0;i<g.n;i+=st){const x=X(i),y=Y(g.c[i]);i?ctx.lineTo(x,y):ctx.moveTo(x,y);}
   ctx.lineTo(X(g.n-1),Y(g.price));ctx.stroke();
   ctx.beginPath();ctx.fillStyle="#2fe0a8";ctx.arc(X(g.n-1),Y(g.price),7,0,7);ctx.fill();
-  ctx.fillStyle="#e6edf3";ctx.textAlign="left";ctx.fillText(g6(g.price),W-padR+6,Math.max(14,Math.min(H-14,Y(g.price)+(Math.abs(Y(g.price)-Y(g.res))<22?24:0)-(geo.lv&&Math.abs(Y(g.price)-Y(g.sup))<22?20:0))));
+  lab(Y(g.price),g6(g.price),"#e6edf3");
+  /* підписи справа: розсуваємо, щоб не налазили один на одного */
+  LB.sort((a,b)=>a.y-b.y);const GAP=22;
+  for(let k=0;k<LB.length;k++){LB[k].y=Math.max(14,LB[k].y);if(k&&LB[k].y<LB[k-1].y+GAP)LB[k].y=LB[k-1].y+GAP;}
+  for(let k=LB.length-1;k>=0;k--){const mx=H-14-(LB.length-1-k)*GAP;if(LB[k].y>mx)LB[k].y=mx;}
+  ctx.setLineDash([]);ctx.textAlign="left";for(const b of LB){ctx.fillStyle=b.c;ctx.fillText(b.t,W-padR+6,b.y);}
   $("geoSum").innerHTML=geoText(g);
   $("geoPhase").textContent=geo.ph!==null&&geo.ph!==undefined?"Фаза: "+PH_SHORT[geo.ph]:"";
   $("geoPhase").style.display=geo.ph!==null&&geo.ph!==undefined?"":"none";
