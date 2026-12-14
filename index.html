@@ -735,7 +735,7 @@ function initPeriod(r){
 /* ───────── геометрія ціни (спрощена) */
 const GEO_COINS=["BTC","ETH","SOL","BNB"],GEO_WINS=[[30,"30 днів"],[90,"90 днів"],[365,"1 рік"]];
 const PH_SHORT=["Ріст","Корекція / пік","Падіння","Новий старт","Нижче SMA200"];
-const geo={sym:"BTC/USDT",win:90,lv:true,ch:true,fb:false,d:null,ph:null,loaded:false,busy:false};
+const geo={sym:"BTC/USDT",win:90,lv:true,ch:true,fb:false,rd:true,d:null,ph:null,loaded:false,busy:false};
 function sayG(t,err){const s=$("statusG");s.textContent=t;s.className="status"+(err?" err":"");}
 function geoSym(v){let x=String(v||"").replace(/\s+/g,"").toUpperCase().replace(/-/g,"/");if(!x)return "";if(x.indexOf("/")<0)x=(x.endsWith("USDT")&&x.length>4)?x.slice(0,-4)+"/USDT":x+"/USDT";return x;}
 function chipRow(host,items,isOn,onPick,toggle){
@@ -746,7 +746,7 @@ function geoUI(){
   const base=GEO_COINS.map(c=>c+"/USDT"),items=base.map(k=>[k,k.replace("/USDT","")]);if(base.indexOf(geo.sym)<0)items.push([geo.sym,geo.sym.replace("/USDT","")]);
   chipRow($("geoCoins"),items,k=>k===geo.sym,k=>{geo.sym=k;geoLoad();});
   chipRow($("geoWin"),GEO_WINS,k=>k===geo.win,k=>{geo.win=k;geoUI();geoDraw();});
-  chipRow($("geoLayers"),[["lv","Рівні"],["ch","Канал"],["fb","Фібоначчі"]],k=>geo[k],k=>{geo[k]=!geo[k];geoUI();geoDraw();},true);
+  chipRow($("geoLayers"),[["lv","Рівні"],["ch","Канал"],["fb","Фібоначчі"],["rd","Радіант"]],k=>geo[k],k=>{geo[k]=!geo[k];geoUI();geoDraw();},true);
 }
 function geoGo(){const v=geoSym($("geoIn").value);if(!v){sayG("впиши монету",true);return;}geo.sym=v;geo.prev=null;geoLoad();}
 async function geoLoad(){
@@ -767,14 +767,33 @@ function geoCalc(){
   let up=-Infinity,dn=Infinity;for(let i=0;i<n;i++){const r=c[i]-reg[i];if(r>up)up=r;if(r<dn)dn=r;}
   const res=Math.max(...h),sup=Math.min(...l),oc=orientCalc(h,l,c);
   let fibs=[];if(oc){const rg=oc.hi-oc.lo;fibs=[0.382,0.5,0.618].map(r=>[r,oc.up?oc.hi-r*rg:oc.lo+r*rg]);}
-  return {c,h,l,n,reg,up,dn,res,sup,fibs,price:c[n-1]};
+  return {c,h,l,n,reg,up,dn,res,sup,fibs,price:c[n-1],rad:radCalc(c)};
+}
+/* Радіант-21: регресія ln(ціни) за 21 свічку; кут у одиницях добової волатильності; положення в каналі z */
+function radCalc(c){
+  const m=21;if(c.length<m)return null;const w=c.slice(-m).map(Math.log);
+  let sx=0,sy=0,sxy=0,sxx=0;for(let i=0;i<m;i++){sx+=i;sy+=w[i];sxy+=i*w[i];sxx+=i*i;}
+  const b=(m*sxy-sx*sy)/(m*sxx-sx*sx),a=(sy-b*sx)/m;
+  const d=[];for(let i=1;i<m;i++)d.push(w[i]-w[i-1]);const md=d.reduce((x,y)=>x+y,0)/d.length;
+  const sd=Math.sqrt(d.reduce((x,y)=>x+(y-md)*(y-md),0)/(d.length-1));
+  let rs=0;for(let i=0;i<m;i++){const r=w[i]-(a+b*i);rs+=r*r;}const se=Math.sqrt(rs/(m-2));
+  if(!(sd>0)||!(se>0))return null;
+  return {m,a,b,se,theta:Math.atan(b/sd)*180/Math.PI,z:(w[m-1]-(a+b*(m-1)))/se};
+}
+function radText(r){
+  if(!r)return "";
+  const t=r.theta,z=r.z;
+  const dir=t>=21?"тренд упевнений":t>0?"тренд слабкий":"тренд спадний";
+  const pos=z<=-2?"нижче каналу (геометричний стоп)":z<=-1?"у «жолобі» — внизу каналу":z<1?"десь у середині каналу":"угорі каналу";
+  const stop=Math.exp(r.a+r.b*(r.m-1)-2*r.se);
+  return "<div style='margin-top:8px;padding-top:8px;border-top:1px solid #2a3a47'><b>Радіант-21</b> (останні 21 день)<br>Кут: <b>"+(t>=0?"+":"")+t.toFixed(0)+"°</b> — "+dir+".<br>Положення в каналі: <b>"+(z>=0?"+":"")+z.toFixed(1)+"</b> — "+pos+".<br><span style='color:var(--dim)'>Геометричний стоп: "+g6(stop)+" (−2 розкиди). Це вимірювання, а не сигнал: у нашому тесті на BTC цей підхід гроші не приніс.</span></div>";
 }
 function geoText(g){
   const slope=g.reg[g.n-1]/g.reg[0]-1,dir=slope>0.05?"вгору":slope<-0.05?"вниз":"боком";
   const top=g.reg[g.n-1]+g.up,bot=g.reg[g.n-1]+g.dn,p=top>bot?(g.price-bot)/(top-bot):0.5;
   const where=p<0.33?"у нижній частині каналу, ближче до підлоги":p>0.67?"у верхній частині каналу, ближче до стелі":"десь посередині каналу";
   const toRes=(g.res/g.price-1)*100,toSup=(1-g.sup/g.price)*100;
-  return "<span class='big'>Канал іде "+dir+".</span><br>Ціна зараз "+where+".<br><span style='color:var(--dim)'>До опору "+toRes.toFixed(0)+"%, до підтримки "+toSup.toFixed(0)+"% (за вибраний період).</span>";
+  return "<span class='big'>Канал іде "+dir+".</span><br>Ціна зараз "+where+".<br><span style='color:var(--dim)'>До опору "+toRes.toFixed(0)+"%, до підтримки "+toSup.toFixed(0)+"% (за вибраний період).</span>"+(geo.rd?radText(g.rad):"");
 }
 function geoDraw(){
   if(!geo.d)return;
@@ -788,6 +807,11 @@ function geoDraw(){
   if(geo.fb)for(const [r,v] of g.fibs)hl(v,"#9fb0c0",[3,7],1.5,String(r).replace(".",","),"#9fb0c0");
   if(geo.ch){for(const off of [g.up,g.dn]){ctx.beginPath();ctx.setLineDash([]);ctx.strokeStyle="#8fa3b0";ctx.lineWidth=2;
     for(let i=0;i<g.n;i++){const x=X(i),y=Y(g.reg[i]+off);i?ctx.lineTo(x,y):ctx.moveTo(x,y);}ctx.stroke();}}
+  if(geo.rd&&g.rad){const r=g.rad,x0=X(g.n-r.m),x1=X(g.n-1);
+    ctx.beginPath();ctx.setLineDash([]);ctx.strokeStyle="#c58bff";ctx.lineWidth=3;
+    for(let i=0;i<r.m;i++){const x=X(g.n-r.m+i),y=Y(Math.exp(r.a+r.b*i));i?ctx.lineTo(x,y):ctx.moveTo(x,y);}ctx.stroke();
+    const ys=Y(Math.exp(r.a+r.b*(r.m-1)-2*r.se));ctx.beginPath();ctx.setLineDash([6,6]);ctx.strokeStyle="#ff6b6b";ctx.lineWidth=2;ctx.moveTo(x0,ys);ctx.lineTo(x1,ys);ctx.stroke();ctx.setLineDash([]);
+    ctx.fillStyle="#ff6b6b";ctx.textAlign="left";ctx.fillText("стоп",W-padR+6,Math.max(14,Math.min(H-14,ys+(Math.abs(ys-Y(g.sup))<22&&geo.lv?24:0))));}
   ctx.beginPath();ctx.setLineDash([]);ctx.strokeStyle="#e6edf3";ctx.lineWidth=3;ctx.lineJoin="round";
   const st=Math.max(1,Math.floor(g.n/220));for(let i=0;i<g.n;i+=st){const x=X(i),y=Y(g.c[i]);i?ctx.lineTo(x,y):ctx.moveTo(x,y);}
   ctx.lineTo(X(g.n-1),Y(g.price));ctx.stroke();
