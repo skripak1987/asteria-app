@@ -577,7 +577,7 @@ const $=id=>document.getElementById(id);
 const tg=window.Telegram&&window.Telegram.WebApp;
 try{if(tg){tg.ready();tg.expand();}}catch(e){}
 const store={get(k){try{return localStorage.getItem(k);}catch(e){return null;}},set(k,v){try{localStorage.setItem(k,v);}catch(e){}},del(k){try{localStorage.removeItem(k);}catch(e){}}};
-const APP_LINK="https://t.me/YOUR_BOT/YOUR_APP";
+const APP_LINK="https://t.me/Asteriamediaget_bot/asteria";
 const SHARE_TEXT="Дивись яка класна штука: перевір стратегію на історії за кілька секунд, без реєстрації";
 $("shareApp").onclick=()=>{
   if(APP_LINK.indexOf("YOUR_")>=0){say("⚠ у файлі index.html заміни APP_LINK на посилання вашого Mini App з BotFather",true);return;}
